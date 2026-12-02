@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS bronze.controle_ingestao (
     sha256 TEXT NOT NULL,
     linhas INT NOT NULL, 
     carregado_em TIMESTAMP NOT NULL DEFAULT now()
-)
+);
 
 CREATE TABLE IF NOT EXISTS silver.feriados (
     nome   TEXT NOT NULL,
