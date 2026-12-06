@@ -1,5 +1,5 @@
 """
-Extração dos dados abertos da PRF (Google Drive) para data/raw/.
+Extração dos dados abertos da PRF (Google Drive) para data/raw/<dataset>/zip/.
 """
 import hashlib
 import logging
@@ -43,32 +43,23 @@ def calcular_sha256(caminho: Path) -> str:
             sha.update(bloco)
     return sha.hexdigest()
 
-def extrair_zip(caminho_zip: Path, pasta_destino: Path) -> list[Path]:
-    """Extrai apenas os .csv do zip para pasta_destino e devolve os caminhos."""
-    pasta_destino.mkdir(parents=True, exist_ok=True)
-    extraidos = []
-
+def listar_csvs(caminho_zip: Path) -> list[str]:
+    """Devolve os nomes dos .csv dentro do zip, sem extrair nada."""
     with zipfile.ZipFile(caminho_zip) as z:
-        for nome in z.namelist():
-            if not nome.lower().endswith(".csv"):
-                continue
+        membros = [nome for nome in z.namelist() if nome.lower().endswith(".csv")]
 
-            destino = pasta_destino / Path(nome).name
-            with z.open(nome) as origem, open(destino, "wb") as saida:
-                saida.write(origem.read())
-            extraidos.append(destino)
-
-    if not extraidos:
+    if not membros:
         raise ValueError(f"Nenhum CSV encontrado em {caminho_zip.name}")
-    return extraidos
+    return membros
 
 
-def validar_ano(csv: Path, ano_esperado: int, coluna_data: str, linhas: int = 1000) -> None:
+def validar_ano(caminho_zip: Path, membro: str, ano_esperado: int, coluna_data: str, linhas: int = 1000) -> None:
     """Confere se o CSV é do ano esperado, por causa dos links trocados na página da PRF."""
-    amostra = pd.read_csv(csv, sep=";", encoding="latin-1", nrows=linhas, dtype=str)
+    with zipfile.ZipFile(caminho_zip) as z, z.open(membro) as f:
+        amostra = pd.read_csv(f, sep=";", encoding="latin-1", nrows=linhas, dtype=str)
 
     if coluna_data not in amostra.columns:
-        raise ValueError(f"{csv.name}: coluna '{coluna_data}' não encontrada. "
+        raise ValueError(f"{membro}: coluna '{coluna_data}' não encontrada. "
                          f"Colunas: {list(amostra.columns)[:10]}...")
 
     # a PRF mistura formatos: tenta ISO (AAAA-MM-DD) e depois BR (DD/MM/AAAA)
@@ -77,18 +68,19 @@ def validar_ano(csv: Path, ano_esperado: int, coluna_data: str, linhas: int = 10
 
     anos = datas.dt.year.dropna()
     if anos.empty:
-        raise ValueError(f"{csv.name}: nenhuma data válida na coluna '{coluna_data}'")
+        raise ValueError(f"{membro}: nenhuma data válida na coluna '{coluna_data}'")
 
     ano_dominante = int(anos.mode()[0])
     if ano_dominante != ano_esperado:
-        raise ValueError(f"{csv.name}: esperado {ano_esperado}, encontrado {ano_dominante}. "
+        raise ValueError(f"{membro}: esperado {ano_esperado}, encontrado {ano_dominante}. "
                          f"Confira o ID no config/fontes.yaml")
 
 
 def baixar_dados(config_path: str = "config/fontes.yaml", raw_dir: str = "data/raw") -> list[dict]:
     """
-    Orquestra a extração: baixa, extrai e valida cada arquivo do config.
-    Devolve a lista de CSVs prontos para a carga na bronze.
+    Orquestra a extração: baixa (se preciso) e valida cada CSV de dentro dos zips.
+    Nada é extraído para o disco: o zip é a cópia bruta oficial.
+    Devolve a lista de {dataset, ano, zip, membro, sha256} prontos para a carga na bronze.
     """
     fontes = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
     resultado = []
@@ -99,9 +91,9 @@ def baixar_dados(config_path: str = "config/fontes.yaml", raw_dir: str = "data/r
             zip_path = baixar_arquivo(drive_id, pasta / "zip" / f"{dataset}_{ano}.zip")
             sha = calcular_sha256(zip_path)
 
-            for csv in extrair_zip(zip_path, pasta):
-                validar_ano(csv, int(ano), COLUNAS_DATA[dataset])
-                logger.info("OK: %s (%s)", csv.name, ano)
+            for membro in listar_csvs(zip_path):
+                validar_ano(zip_path, membro, int(ano), COLUNAS_DATA[dataset])
+                logger.info("OK: %s (%s)", membro, ano)
                 resultado.append({"dataset": dataset, "ano": int(ano),
-                                  "csv": csv, "sha256": sha})
+                                  "zip": zip_path, "membro": membro, "sha256": sha})
     return resultado
