@@ -47,7 +47,7 @@ def rodar_pipeline(engine) -> None:
 
     logger.info("Etapa 2/3: carga bronze (%d arquivos)", len(csvs))
     for item in csvs:
-        carregar_bronze(item["csv"], item["dataset"], item["ano"], item["sha256"], engine)
+        carregar_bronze(item["zip"], item["membro"], item["dataset"], item["ano"], item["sha256"], engine)
 
     logger.info("Etapa 3/3: transformações SQL")
     rodar_transformacoes(engine)
