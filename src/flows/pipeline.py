@@ -18,7 +18,6 @@ TRANSFORM_DIR = RAIZ / "sql" / "transform"
 def executar_sql(engine, arquivo: Path) -> None:
     """Executa um arquivo .sql inteiro (vários statements) numa transação."""
     sql = arquivo.read_text(encoding="utf-8")
-    # conexão crua do psycopg: aceita vários statements num execute() sem parâmetros
     raw = engine.raw_connection()
     try:
         with raw.cursor() as cur:
