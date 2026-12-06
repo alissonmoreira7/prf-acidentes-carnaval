@@ -18,5 +18,22 @@ services:
       interval: 5s
       retries: 10
 
+  pipeline:
+    build: .
+    container_name: prf-pipeline
+    profiles: ["pipeline"]
+    
+    depends_on:
+      postgres:
+        condition: service_healthy
+    
+    environment:
+      DB_CONNECTION_STRING: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+    volumes:
+      - ./data:/app/data
+      - ./sql:/app/sql:ro
+      - ./config:/app/config:ro
+
 volumes:
   pg_data:
