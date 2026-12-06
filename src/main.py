@@ -8,7 +8,6 @@ from flows.pipeline import rodar_pipeline
 
 load_dotenv()
 
-
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -18,7 +17,6 @@ def main():
 
     engine = GestaoBanco(prf_db_url).conectar_banco()
     rodar_pipeline(engine)
-
 
 if __name__ == "__main__":
     main()
