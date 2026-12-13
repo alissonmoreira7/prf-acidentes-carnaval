@@ -102,7 +102,7 @@ Fluxo de `carregar_bronze`, que roda **numa única transação por arquivo**:
 1. Rejeita qualquer conjunto fora de `{"acidentes", "multas"}`, porque esse nome entra direto no SQL.
 2. Consulta `controle_ingestao`. Se o arquivo já foi carregado com o mesmo hash, pula.
 3. Se as tabelas já existem, apaga as linhas daquele arquivo (`WHERE _arquivo = ...`) na bronze e, nas multas, também em `multas_descricoes`. Assim, recarregar um arquivo nunca duplica dados.
-4. Lê o CSV de dentro do zip, em blocos de 100 mil linhas e só com as colunas definidas em `COLUNAS_BRONZE`. Grava cada bloco com `to_sql(..., if_exists="append")`. Na primeira carga, o próprio `to_sql` cria a tabela.
+4. Lê o CSV de dentro do zip, em blocos de 100 mil linhas e só com as colunas definidas em `COLUNAS_BRONZE`. Grava cada bloco com `COPY ... FROM STDIN`: o bloco é convertido em CSV na memória (`io.StringIO`) e enviado pelo cursor do `psycopg`, dentro da mesma transação. Antes do primeiro bloco, a tabela é criada com `CREATE TABLE IF NOT EXISTS`, todas as colunas como texto. As contagens de `multas_descricoes`, que são poucas linhas, continuam com `to_sql`.
 5. Acrescenta duas colunas de rastreio: `_arquivo` (de qual arquivo a linha veio) e `_ano_fonte`.
 6. Nas multas, grava as contagens de descrição do arquivo em `bronze.multas_descricoes`.
 7. Registra o arquivo, o hash e o número de linhas em `controle_ingestao`.
@@ -198,9 +198,9 @@ Dica: depois de rodar o pipeline, faça um `SELECT * ... LIMIT 10` em cada tabel
 
 | Parte | Situação |
 |---|---|
-| Init, extração, bronze e orquestrador | Prontos e commitados. |
-| Silver e gold | Prontas e testadas num Postgres real, com todos os acidentes e as multas de fevereiro e março. **Ainda não commitadas.** |
-| Execução no Windows | Bloqueada: a DLL do `psycopg` é impedida pelo Controle de Aplicativo. O caminho escolhido é rodar o pipeline num contêiner Python no compose. |
-| Volume das multas | A carga completa deve passar de 12 GB. Falta deixar a bronze de multas mais enxuta e trocar o `to_sql` por `COPY`. |
-| Análises | [src/analises/analises.py](../src/analises/analises.py), [conector.py](../src/databases/conector.py) e os notebooks ainda leem as tabelas do v1. Precisam passar a ler da gold. |
-| README e testes | Desatualizados ou inexistentes. |
+| Init, extração, bronze, silver, gold e orquestrador | Prontos, commitados e rodados com os dados completos: 213 mil acidentes e 24,8 milhões de multas. |
+| Execução | O pipeline roda num contêiner Python no compose (`docker compose run --rm pipeline`). |
+| Volume das multas | Resolvido: leitura direta dos zips, bronze só com as colunas usadas, descrições numa tabela à parte e carga com `COPY`. A carga das multas leva cerca de 9 minutos. |
+| Análises | O [notebook](../notebooks/01_carnaval_nas_rodovias.ipynb) lê apenas a gold. As análises e os notebooks do v1 foram removidos. |
+| README | Atualizado com resultados, arquitetura e instruções de execução. |
+| Testes | Ainda não existem. |
