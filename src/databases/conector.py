@@ -16,7 +16,7 @@ class GestaoBanco():
 
             # Testa a conexão
             with engine.connect():
-                print("Conexão com o MySQL testada e efetuada com sucesso!")
+                print("Conexão com o banco testada e efetuada com sucesso!")
 
             return engine
         

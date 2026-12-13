@@ -1,3 +1,4 @@
-#Arquivo de senhas
 .env
-data/raw/acidentes
+data/
+__pycache__/
+.ipynb_checkpoints/
