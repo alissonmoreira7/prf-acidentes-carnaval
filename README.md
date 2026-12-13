@@ -1,68 +1,88 @@
-# Análise de Acidentes em Rodovias Federais Durante o Período de Carnaval
+# O Carnaval muda o trânsito nas rodovias federais?
 
-![Architecture](https://img.shields.io/badge/Architecture-Template%20Method-orange)
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
+![Python](https://img.shields.io/badge/Python-3.13-blue)
+![PostgreSQL](https://img.shields.io/badge/DB-PostgreSQL%2016-336791)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 ![Pandas](https://img.shields.io/badge/Lib-Pandas-150458)
-![NumPy](https://img.shields.io/badge/Lib-NumPy-013243)
-![MySQL](https://img.shields.io/badge/DB-MySQL-4479A1)
 
-## Sobre o Projeto
-Este projeto realiza um processo de **Engenharia de Dados** chamado de **ETL (Extract, Transform, Load)** utilizando dados abertos da Polícia Rodoviária Federal (PRF) dos últimos 3 anos (2023, 2024 e 2025). O objetivo principal é analisar o impacto das ações da PRF no número de acidentes durante o período de Carnaval.
+Todo ano, o Carnaval coloca milhões de pessoas na estrada ao mesmo tempo, e a impressão comum é de que esse é um dos períodos mais perigosos para viajar. Este projeto testa essa impressão com os dados abertos da Polícia Rodoviária Federal (PRF) de 2023 a 2025: são 213 mil acidentes e 24,8 milhões de multas, organizados num pipeline de dados e analisados num notebook.
 
-> **Perguntas de Negócio:** "O volume de acidentes nas rodovias federais variam significativamente durante o período de Carnaval? Qual é a porcentagem dessa variação e suas principais causas? Como as ações da Policia Rodoviária Federal (PRF) influênciam no número de acidentes durante este período?"
+Esta é a segunda versão do projeto. Na primeira, concluí que os acidentes caíam cerca de 4% durante o Carnaval. Quando reconstruí o pipeline, após 9 meses da minha primeira tentativa, com mais controle sobre cada etapa e passei a comparar o Carnaval com as semanas ao redor dele, e não só com a média do ano, esse resultado não se confirmou.
 
-## Arquitetura do Pipeline
-O fluxo de dados foi estruturado em quatro etapas principais, garantindo resiliência e qualidade desde o dado bruto até a persistência no banco:
+## O que os dados mostram
 
-1. **Extração (Extract):** Ingestão dinâmica e consolidação de múltiplos arquivos .csv (Raw Data) do portal de dados abertos da PRF utilizando a biblioteca glob. O sistema identifica e empilha os dados automaticamente utilizando classes especificas para cada pipeline, não importando a quantidade de arquivos no diretório.
+Nos seis dias de Carnaval, de sexta-feira à Quarta-feira de Cinzas, as rodovias federais registram cerca de 9% mais acidentes por dia que nas quatro semanas antes e depois. As mortes, porém, ficam praticamente no mesmo nível. Na prática, cada acidente do Carnaval é menos letal: são 7,1 mortes a cada 100 acidentes, contra 7,9 nas semanas vizinhas.
 
-2. **Transformação (Transform):** Correção de encoding (latin-1), padronização de delimitadores e remoção de registros com chaves primárias (IDs) nulas. **Tipagem e Regex:** Conversão de datas para o padrão ISO, formatação de quilometragem como float e extração precisa de horários utilizando Expressões Regulares (Regex).
+![Variação de acidentes e mortes no Carnaval](docs/img/variacao_acidentes_mortes.png)
 
-3. **Engenharia de Features:** Criação automatizada da flag carnaval (0 ou 1) aplicando lógica vetorizada do Pandas com base nos períodos de feriado de 2023 a 2025.
+O gráfico também mostra por que a comparação importa. Contra o ano inteiro, o Carnaval parece ter 14% menos mortes. Só que o começo do ano já tem menos mortes nas estradas que a média, e quando a comparação é feita com as semanas próximas, essa queda quase desaparece.
 
-4. **Carga (Load):** Envio estruturado do DataFrame limpo para um banco de dados relacional (MySQL). Utiliza injeção de dependência via SQLAlchemy e inserção em lotes (chunksize), prevenindo estouro de memória (Out of Memory) e garantindo escalabilidade.
+O perfil dos acidentes também muda. Álcool, velocidade e sono ao volante passam de 14,1% para 17,0% das causas registradas. A PRF aplica 56% mais multas por dia, e entre as infrações que mais crescem estão ultrapassar pelo acostamento, recusar o teste do bafômetro e levar crianças e passageiros sem cinto.
 
-## Análises Estatísticas
-### A Métrica de Ouro: Média Diária
+![Infrações que mais crescem no Carnaval](docs/img/infracoes.png)
 
-Quantos acidentes acontecem, em média, por dia no "ano normal" e comparar com a média diária do Carnaval.
+A análise completa, com as causas, a fiscalização e as limitações do estudo, está no [notebook](notebooks/01_carnaval_nas_rodovias.ipynb).
 
-- **Média Diária (Resto do Ano):** $\frac{\text{Total de acidentes fora do carnaval}}{\text{Dias restantes no ano}}$
-    
-- **Média Diária (Carnaval):** $\frac{\text{Total de acidentes no carnaval}}{6 \text{ (dias do feriado)}}$
-    
+## Como o pipeline funciona
 
-### Calculando a Taxa de Crescimento ou Decrescimento (Variação Percentual)
+A PRF publica os dados em arquivos CSV compactados: um com uma linha por acidente e outro com uma linha por multa. O pipeline baixa esses arquivos, carrega tudo num PostgreSQL rodando no Docker e organiza os dados em três camadas, no padrão conhecido como arquitetura medalhão.
 
-Para descobrir o quanto o Carnaval "supera" o resto do ano em acidentes, usamos a fórmula de variação percentual:
+```
+Google Drive (PRF) ──► data/raw/*.zip ──► bronze ──► silver ──► gold ──► notebook
+```
 
-$$Taxa = \left( \frac{\text{Média Carnaval} - \text{Média Ano}}{\text{Média Ano}} \right) \times 100$$
+A camada bronze guarda os dados como vieram da fonte, todos como texto. A silver converte datas e números, padroniza os nomes das colunas e marca quais dias são de Carnaval. A gold reúne as tabelas que respondem às perguntas da análise, com as médias por dia de cada período. O notebook lê apenas a gold.
 
-## Resultados Preliminares
-O número de acidentes durante o período de carnaval dos últimos 3 anos reduziu em 4,09%.
+Algumas escolhas vieram de problemas reais da fonte. A página da PRF já publicou arquivos com os anos trocados, então o pipeline confere o ano dos dados antes de carregar. Cada arquivo tem um hash registrado no banco, e o pipeline só recarrega o que mudou desde a última execução. E cada arquivo entra numa transação própria: se algo falhar no meio, nada fica carregado pela metade.
 
+Os detalhes de cada camada estão em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
+## Desempenho
 
-Em andamento...
+A primeira carga completa das multas quase encheu o disco do notebook. Cada arquivo mensal levava cerca de dois minutos e meio para entrar no banco, e o conjunto inteiro ia passar de duas horas. Medindo para onde estavam indo o espaço e o tempo, quatro mudanças resolveram o problema:
 
+| Mudança | Resultado |
+|---|---|
+| Ler os CSVs direto de dentro dos zips, sem extrair | 6 GB a menos no disco (os zips ocupam 0,8 GB) |
+| Carregar na bronze só as 12 colunas que a análise usa, das 25 | Tabela de multas bem menor |
+| Guardar a descrição de cada infração uma vez só, numa tabela à parte | Cerca de 1,6 GB a menos de texto repetido |
+| Trocar o `INSERT` do pandas pelo `COPY` do PostgreSQL | Carga das multas em cerca de 9 minutos |
 
+## Como rodar
 
-Nova arquitetura
+É preciso ter Docker e Python 3.13.
 
+```bash
+cp .env.example .env              # depois, troque a senha no .env
+docker compose up -d postgres
+docker compose build pipeline
+docker compose run --rm pipeline  # baixa os dados e monta bronze, silver e gold
+```
+
+Para abrir o notebook, crie um ambiente virtual e instale as dependências:
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # no Linux/Mac: source .venv/bin/activate
+pip install -r requirements.txt -r requirements-analise.txt
+```
+
+## Estrutura
+
+```
 prf-acidentes-carnaval/
-├── docker-compose.yml
-├── .env.example
-├── config/fontes.yaml
+├── config/fontes.yaml          # endereço dos arquivos de cada ano
 ├── sql/
-│   └── init/
-│       └── 01_schemas.sql      # ← aqui: roda 1x quando o contêiner sobe
+│   ├── init/01_schemas.sql     # schemas, controle de carga e datas do Carnaval
+│   └── transform/              # silver e gold
 ├── src/
-│   ├── extract/download.py
-│   ├── load/carga_bronze.py
-│   └── flows/pipeline.py
-├── dbt/
-│   ├── models/staging/
-│   ├── models/marts/
-│   └── seeds/feriados.csv
-├── analyses/
-└── tests/
+│   ├── extract/download.py     # download, hash e conferência do ano
+│   ├── load/carga_bronze.py    # carga na bronze
+│   └── flows/pipeline.py       # ordem das etapas
+├── notebooks/                  # análise
+└── docs/                       # documentação e gráficos
+```
+
+## Fonte
+
+[Dados abertos da Polícia Rodoviária Federal](https://www.gov.br/prf/pt-br/acesso-a-informacao/dados-abertos): acidentes agrupados por ocorrência e infrações, de 2023 a 2025.
